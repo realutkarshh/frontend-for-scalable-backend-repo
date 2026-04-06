@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FinanceOS — User Management</title>
+  <meta name="description" content="Manage users, roles, and access levels for your FinanceOS team." />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+<div class="bg-orbs"></div>
+
+<div class="app-layout">
+  <aside class="sidebar" id="sidebar"></aside>
+
+  <main class="main-content">
+    <!-- Header -->
+    <div class="page-header">
+      <div>
+        <h1 class="page-title">User Management</h1>
+        <p class="page-subtitle" id="users-subtitle">Manage team access and roles</p>
+      </div>
+      <button id="add-user-btn" class="btn btn-primary hidden" onclick="openAddUserModal()">
+        + Add User
+      </button>
+    </div>
+
+    <!-- Users Table -->
+    <div class="card" style="padding:0;overflow:hidden;">
+      <div id="users-table-wrap">
+        <!-- Skeletons -->
+        <div style="padding:40px 0;display:flex;flex-direction:column;gap:2px;">
+          <div class="shimmer" style="height:44px;border-radius:0;"></div>
+          <div class="shimmer" style="height:60px;border-radius:0;opacity:0.8;"></div>
+          <div class="shimmer" style="height:60px;border-radius:0;opacity:0.6;"></div>
+          <div class="shimmer" style="height:60px;border-radius:0;opacity:0.4;"></div>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<!-- ── Add User Modal (admin only) ─────────────────────── -->
+<div class="modal-backdrop" id="add-user-modal">
+  <div class="modal">
+    <div class="modal-header">
+      <div class="modal-title">Add New User</div>
+      <button class="modal-close" onclick="closeModal('add-user-modal')">×</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-group">
+        <label class="form-label">Full Name *</label>
+        <input id="new-user-name" type="text" class="form-input" placeholder="Jane Doe" />
+      </div>
+      <div class="form-group">
+        <label class="form-label">Email *</label>
+        <input id="new-user-email" type="email" class="form-input" placeholder="jane@example.com" />
+      </div>
+      <div class="form-group">
+        <label class="form-label">Password *</label>
+        <input id="new-user-password" type="password" class="form-input" placeholder="Min. 6 characters" />
+      </div>
+      <div class="form-group">
+        <label class="form-label">Role *</label>
+        <select id="new-user-role" class="form-select">
+          <option value="viewer">Viewer</option>
+          <option value="analyst">Analyst</option>
+          <option value="admin">Admin</option>
+        </select>
+      </div>
+      <p id="add-user-error" class="error-text" style="min-height:16px;"></p>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="closeModal('add-user-modal')">Cancel</button>
+      <button id="add-user-save-btn" class="btn btn-primary" onclick="createUser()">Create User</button>
+    </div>
+  </div>
+</div>
+
+<!-- ── Change Role Modal ────────────────────────────────── -->
+<div class="modal-backdrop" id="role-modal">
+  <div class="modal" style="max-width:360px;">
+    <div class="modal-header">
+      <div class="modal-title">Change Role</div>
+      <button class="modal-close" onclick="closeModal('role-modal')">×</button>
+    </div>
+    <div class="modal-body">
+      <input type="hidden" id="role-modal-user-id" />
+      <div class="form-group">
+        <label class="form-label">New Role</label>
+        <select id="role-modal-select" class="form-select">
+          <option value="viewer">Viewer</option>
+          <option value="analyst">Analyst</option>
+          <option value="admin">Admin</option>
+        </select>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="closeModal('role-modal')">Cancel</button>
+      <button class="btn btn-primary" onclick="saveRole()">Update Role</button>
+    </div>
+  </div>
+</div>
+
+<script src="app.js"></script>
+<script>
+let allUsers = [];
+let userRole = '';
+let selfId   = '';
+
+// ── Init ──────────────────────────────────────────────────
+(function init() {
+  if (!requireAuth()) return;
+  userRole = getRole();
+  selfId   = getUserId();
+  renderSidebar('users');
+
+  // Only admin can access this page
+  if (userRole !== 'admin') {
+    showToast('Access denied: only Admins can manage users.', 'error');
+    setTimeout(() => (window.location.href = 'dashboard.html'), 1500);
+    return;
+  }
+
+  // Admin-only UI
+  document.getElementById('add-user-btn').classList.remove('hidden');
+  document.getElementById('users-subtitle').textContent = 'Create users, adjust roles & status';
+
+  loadUsers();
+})();
+
+// ── Load Users ─────────────────────────────────────────────
+async function loadUsers() {
+  try {
+    const res = await api('/users');
+    allUsers = res.data || [];
+    renderUsersTable(allUsers);
+  } catch (err) {
+    showToast('Failed to load users: ' + err.message, 'error');
+    renderUsersTable([]);
+  }
+}
+
+// ── Render Table ──────────────────────────────────────────
+function renderUsersTable(users) {
+  const wrap = document.getElementById('users-table-wrap');
+  const isAdmin = userRole === 'admin';
+
+  if (!users.length) {
+    wrap.innerHTML = `
+      <div class="empty-state">
+        <div class="empty-icon">👥</div>
+        <div class="empty-text">No users found</div>
+      </div>`;
+    return;
+  }
+
+  const rows = users.map(u => {
+    const isSelf  = u._id === selfId;
+    const initials = (u.name || 'U').split(' ').map(w=>w[0]).join('').toUpperCase().slice(0,2);
+
+    let actions = '—';
+    if (isAdmin && !isSelf) {
+      const toggleBtn = u.isActive
+        ? `<button class="btn btn-sm" style="background:var(--warning-dim);color:var(--warning);border:1px solid rgba(245,158,11,0.3);"
+              onclick="toggleStatus('${u._id}', false)" title="Deactivate">⏸ Deactivate</button>`
+        : `<button class="btn btn-success btn-sm" onclick="toggleStatus('${u._id}', true)" title="Activate">▶ Activate</button>`;
+
+      actions = `
+        <div class="td-actions" style="flex-wrap:wrap;">
+          ${toggleBtn}
+          <button class="btn btn-ghost btn-sm" onclick="openRoleModal('${u._id}', '${u.role}')">
+            🛡 Role
+          </button>
+        </div>`;
+    } else if (isSelf) {
+      actions = `<span class="text-muted text-sm">(you)</span>`;
+    }
+
+    return `
+      <tr>
+        <td>
+          <div style="display:flex;align-items:center;gap:10px;">
+            <div class="user-avatar" style="width:32px;height:32px;font-size:12px;">${initials}</div>
+            <div>
+              <div class="fw-600">${u.name || '—'}</div>
+              ${isSelf ? '<div class="text-muted text-sm">You</div>' : ''}
+            </div>
+          </div>
+        </td>
+        <td class="text-muted text-sm">${u.email || '—'}</td>
+        <td>${roleBadge(u.role)}</td>
+        <td>
+          <span class="badge ${u.isActive !== false ? 'badge-active' : 'badge-inactive'}">
+            ${u.isActive !== false ? 'Active' : 'Inactive'}
+          </span>
+        </td>
+        <td>${actions}</td>
+      </tr>`;
+  }).join('');
+
+  wrap.innerHTML = `
+    <div class="table-wrapper">
+      <table>
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th>Email</th>
+            <th>Role</th>
+            <th>Status</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>${rows}</tbody>
+      </table>
+    </div>`;
+}
+
+// ── Add User ───────────────────────────────────────────────
+function openAddUserModal() {
+  ['new-user-name','new-user-email','new-user-password'].forEach(id => {
+    document.getElementById(id).value = '';
+  });
+  document.getElementById('new-user-role').value = 'viewer';
+  document.getElementById('add-user-error').textContent = '';
+  document.getElementById('add-user-save-btn').innerHTML = 'Create User';
+  openModal('add-user-modal');
+}
+
+async function createUser() {
+  const name     = document.getElementById('new-user-name').value.trim();
+  const email    = document.getElementById('new-user-email').value.trim();
+  const password = document.getElementById('new-user-password').value;
+  const role     = document.getElementById('new-user-role').value;
+  const errEl    = document.getElementById('add-user-error');
+  const btn      = document.getElementById('add-user-save-btn');
+  errEl.textContent = '';
+
+  if (!name || !email || !password) { errEl.textContent = 'All fields are required.'; return; }
+  if (password.length < 6)           { errEl.textContent = 'Password must be at least 6 characters.'; return; }
+
+  setLoading(btn, true, 'Creating…');
+  try {
+    await api('/users', {
+      method: 'POST',
+      body: JSON.stringify({ name, email, password, role }),
+    });
+    showToast(`User "${name}" created!`, 'success');
+    closeModal('add-user-modal');
+    loadUsers();
+  } catch (err) {
+    errEl.textContent = err.message;
+    setLoading(btn, false, 'Create User');
+  }
+}
+
+// ── Toggle Status ──────────────────────────────────────────
+async function toggleStatus(userId, isActive) {
+  const action = isActive ? 'activate' : 'deactivate';
+  showConfirm(`Are you sure you want to ${action} this user?`, async () => {
+    try {
+      await api(`/users/${userId}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({ isActive }),
+      });
+      showToast(`User ${action}d successfully.`, 'success');
+      loadUsers();
+    } catch (err) {
+      showToast('Failed to update status: ' + err.message, 'error');
+    }
+  });
+}
+
+// ── Change Role ────────────────────────────────────────────
+function openRoleModal(userId, currentRole) {
+  document.getElementById('role-modal-user-id').value = userId;
+  document.getElementById('role-modal-select').value  = currentRole;
+  openModal('role-modal');
+}
+
+async function saveRole() {
+  const userId = document.getElementById('role-modal-user-id').value;
+  const role   = document.getElementById('role-modal-select').value;
+  try {
+    await api(`/users/${userId}/role`, {
+      method: 'PATCH',
+      body: JSON.stringify({ role }),
+    });
+    showToast(`Role updated to "${role}".`, 'success');
+    closeModal('role-modal');
+    loadUsers();
+  } catch (err) {
+    showToast('Failed to update role: ' + err.message, 'error');
+  }
+}
+</script>
+</body>
+</html>

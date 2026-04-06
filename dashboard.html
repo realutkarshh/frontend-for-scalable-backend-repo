@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FinanceOS — Dashboard</title>
+  <meta name="description" content="Your financial overview: income, expenses, trends, and recent transactions." />
+  <link rel="stylesheet" href="styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.2/dist/chart.umd.min.js"></script>
+  <style>
+    .weekly-chart-wrap { height: 200px; }
+  </style>
+</head>
+<body>
+<div class="bg-orbs"></div>
+
+<div class="app-layout">
+  <!-- Sidebar -->
+  <aside class="sidebar" id="sidebar"></aside>
+
+  <!-- Main -->
+  <main class="main-content">
+    <!-- Header -->
+    <div class="page-header">
+      <div>
+        <h1 class="page-title">Dashboard</h1>
+        <p class="page-subtitle" id="dash-subtitle">Your financial overview</p>
+      </div>
+      <div style="display:flex;align-items:center;gap:12px;">
+        <span id="role-badge"></span>
+        <button class="btn btn-ghost btn-sm" onclick="loadDashboard()">↺ Refresh</button>
+      </div>
+    </div>
+
+    <!-- Stats Cards -->
+    <div class="stats-grid" id="stats-grid">
+      <div class="stat-card stat-income shimmer" style="min-height:120px;"></div>
+      <div class="stat-card stat-expense shimmer" style="min-height:120px;"></div>
+      <div class="stat-card stat-balance shimmer" style="min-height:120px;"></div>
+    </div>
+
+    <!-- Charts Row 1: Donut + Monthly Line -->
+    <div class="charts-grid" id="charts-row1">
+      <div class="chart-card">
+        <div class="chart-title">📂 Spending by Category</div>
+        <div class="chart-canvas-wrap" style="height:220px;">
+          <canvas id="category-chart"></canvas>
+        </div>
+      </div>
+      <div class="chart-card">
+        <div class="chart-title">📅 Monthly Trends (last 12 months)</div>
+        <div class="chart-canvas-wrap" style="height:220px;">
+          <canvas id="monthly-chart"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <!-- Charts Row 2: Weekly Bar -->
+    <div class="chart-card mb-24" style="margin-bottom:24px;">
+      <div class="chart-title">📆 Weekly Overview (last 8 weeks)</div>
+      <div class="chart-canvas-wrap weekly-chart-wrap">
+        <canvas id="weekly-chart"></canvas>
+      </div>
+    </div>
+
+    <!-- Recent Transactions -->
+    <div class="card">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:20px;">
+        <div class="chart-title" style="margin-bottom:0;">🕐 Recent Transactions</div>
+        <a href="records.html" class="btn btn-ghost btn-sm">View All →</a>
+      </div>
+      <div class="txn-list" id="txn-list">
+        <div class="shimmer" style="height:54px;border-radius:8px;"></div>
+        <div class="shimmer" style="height:54px;border-radius:8px;margin-top:8px;"></div>
+        <div class="shimmer" style="height:54px;border-radius:8px;margin-top:8px;"></div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script src="app.js"></script>
+<script>
+// ── Chart instances ──────────────────────────────────────
+let categoryChart = null;
+let monthlyChart  = null;
+let weeklyChart   = null;
+
+const CHART_COLORS = {
+  income:  '#10b981',
+  expense: '#ef4444',
+  grid:    'rgba(255,255,255,0.05)',
+  text:    '#94a3b8',
+};
+
+// ── Category palette ─────────────────────────────────────
+const CAT_PALETTE = [
+  '#6366f1','#8b5cf6','#ec4899','#f59e0b',
+  '#10b981','#38bdf8','#f87171','#a3e635',
+  '#fb923c','#c084fc',
+];
+
+// ── Init ──────────────────────────────────────────────────
+(function init() {
+  if (!requireAuth()) return;
+  const role = getRole();
+  const user = getUser();
+  renderSidebar('dashboard');
+
+  // Role badge
+  document.getElementById('role-badge').innerHTML = roleBadge(role);
+  document.getElementById('dash-subtitle').textContent =
+    role === 'admin'
+      ? 'Showing data across all users'
+      : role === 'analyst'
+        ? 'Showing records across all users'
+        : 'Showing your personal financial data';
+
+  loadDashboard();
+})();
+
+// ── Load all dashboard data ───────────────────────────────
+async function loadDashboard() {
+  try {
+    const [summaryRes, monthlyRes, weeklyRes] = await Promise.all([
+      api('/dashboard/summary'),
+      api('/dashboard/trends/monthly'),
+      api('/dashboard/trends/weekly'),
+    ]);
+
+    renderStats(summaryRes.data);
+    renderCategoryChart(summaryRes.data.categoryData || []);
+    renderRecentTransactions(summaryRes.data.recentTransactions || []);
+    renderMonthlyChart(monthlyRes.data || []);
+    renderWeeklyChart(weeklyRes.data || []);
+  } catch (err) {
+    showToast('Failed to load dashboard: ' + err.message, 'error');
+  }
+}
+
+// ── Stats Cards ───────────────────────────────────────────
+function renderStats(data) {
+  const grid = document.getElementById('stats-grid');
+  const income  = data.totalIncome  ?? 0;
+  const expense = data.totalExpense ?? 0;
+  const balance = data.netBalance   ?? 0;
+
+  grid.innerHTML = `
+    <div class="stat-card stat-income">
+      <div class="stat-icon">💵</div>
+      <div class="stat-label">Total Income</div>
+      <div class="stat-value">${formatCurrency(income)}</div>
+    </div>
+    <div class="stat-card stat-expense">
+      <div class="stat-icon">💸</div>
+      <div class="stat-label">Total Expenses</div>
+      <div class="stat-value">${formatCurrency(expense)}</div>
+    </div>
+    <div class="stat-card stat-balance">
+      <div class="stat-icon">⚖️</div>
+      <div class="stat-label">Net Balance</div>
+      <div class="stat-value" style="color:${balance >= 0 ? 'var(--success)' : 'var(--danger)'}">
+        ${formatCurrency(balance)}
+      </div>
+    </div>
+  `;
+}
+
+// ── Category Doughnut ──────────────────────────────────────
+function renderCategoryChart(categoryData) {
+  const ctx = document.getElementById('category-chart').getContext('2d');
+  if (categoryChart) categoryChart.destroy();
+
+  if (!categoryData.length) {
+    ctx.fillStyle = '#64748b';
+    ctx.font = '14px Inter';
+    ctx.textAlign = 'center';
+    ctx.fillText('No data yet', ctx.canvas.width/2, ctx.canvas.height/2);
+    return;
+  }
+
+  const labels = categoryData.map(d => d._id || d.category || 'Other');
+  const values = categoryData.map(d => d.total ?? d.amount ?? 0);
+
+  categoryChart = new Chart(ctx, {
+    type: 'doughnut',
+    data: {
+      labels,
+      datasets: [{
+        data: values,
+        backgroundColor: CAT_PALETTE.slice(0, labels.length),
+        borderColor: '#080813',
+        borderWidth: 3,
+        hoverOffset: 8,
+      }],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      cutout: '65%',
+      plugins: {
+        legend: {
+          position: 'bottom',
+          labels: { color: CHART_COLORS.text, font: { size: 12, family: 'Inter' }, padding: 12 },
+        },
+        tooltip: {
+          callbacks: {
+            label: (ctx) => ` ${ctx.label}: ${formatCurrency(ctx.parsed)}`,
+          },
+        },
+      },
+    },
+  });
+}
+
+// ── Monthly Line Chart ─────────────────────────────────────
+function renderMonthlyChart(trends) {
+  const ctx = document.getElementById('monthly-chart').getContext('2d');
+  if (monthlyChart) monthlyChart.destroy();
+
+  // Build label set (last 12 months)
+  const monthNames = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  const labels = [];
+  const incomeMap = {};
+  const expenseMap = {};
+
+  trends.forEach(t => {
+    const key = `${t.year}-${String(t.month).padStart(2,'0')}`;
+    const label = `${monthNames[t.month-1]} ${t.year}`;
+    labels.push(label);
+    if (t.type === 'income')  incomeMap[label]  = (incomeMap[label]  || 0) + (t.total || 0);
+    if (t.type === 'expense') expenseMap[label] = (expenseMap[label] || 0) + (t.total || 0);
+  });
+
+  const uniqueLabels = [...new Set(labels)].slice(-12);
+
+  monthlyChart = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels: uniqueLabels,
+      datasets: [
+        {
+          label: 'Income',
+          data: uniqueLabels.map(l => incomeMap[l] || 0),
+          borderColor: CHART_COLORS.income,
+          backgroundColor: 'rgba(16,185,129,0.08)',
+          tension: 0.4, fill: true,
+          pointBackgroundColor: CHART_COLORS.income,
+          pointRadius: 4, pointHoverRadius: 7,
+        },
+        {
+          label: 'Expense',
+          data: uniqueLabels.map(l => expenseMap[l] || 0),
+          borderColor: CHART_COLORS.expense,
+          backgroundColor: 'rgba(239,68,68,0.08)',
+          tension: 0.4, fill: true,
+          pointBackgroundColor: CHART_COLORS.expense,
+          pointRadius: 4, pointHoverRadius: 7,
+        },
+      ],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: { labels: { color: CHART_COLORS.text, font: { size: 12, family: 'Inter' } } },
+        tooltip: {
+          callbacks: { label: (ctx) => ` ${ctx.dataset.label}: ${formatCurrency(ctx.parsed.y)}` },
+        },
+      },
+      scales: {
+        x: { grid: { color: CHART_COLORS.grid }, ticks: { color: CHART_COLORS.text, font: { size: 11 } } },
+        y: {
+          grid: { color: CHART_COLORS.grid },
+          ticks: { color: CHART_COLORS.text, font: { size: 11 }, callback: v => formatCurrency(v) },
+          beginAtZero: true,
+        },
+      },
+    },
+  });
+}
+
+// ── Weekly Bar Chart ───────────────────────────────────────
+function renderWeeklyChart(trends) {
+  const ctx = document.getElementById('weekly-chart').getContext('2d');
+  if (weeklyChart) weeklyChart.destroy();
+
+  const incomeMap  = {};
+  const expenseMap = {};
+
+  trends.forEach(t => {
+    const key = `W${t.week} '${String(t.year).slice(2)}`;
+    if (t.type === 'income')  incomeMap[key]  = (incomeMap[key]  || 0) + (t.total || 0);
+    if (t.type === 'expense') expenseMap[key] = (expenseMap[key] || 0) + (t.total || 0);
+  });
+
+  const labels = [...new Set([...Object.keys(incomeMap), ...Object.keys(expenseMap)])].slice(-8);
+
+  weeklyChart = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels,
+      datasets: [
+        {
+          label: 'Income',
+          data: labels.map(l => incomeMap[l] || 0),
+          backgroundColor: 'rgba(16,185,129,0.7)',
+          borderColor: CHART_COLORS.income,
+          borderWidth: 1, borderRadius: 6,
+        },
+        {
+          label: 'Expense',
+          data: labels.map(l => expenseMap[l] || 0),
+          backgroundColor: 'rgba(239,68,68,0.7)',
+          borderColor: CHART_COLORS.expense,
+          borderWidth: 1, borderRadius: 6,
+        },
+      ],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: { labels: { color: CHART_COLORS.text, font: { size: 12 } } },
+        tooltip: {
+          callbacks: { label: (ctx) => ` ${ctx.dataset.label}: ${formatCurrency(ctx.parsed.y)}` },
+        },
+      },
+      scales: {
+        x: { grid: { color: CHART_COLORS.grid }, ticks: { color: CHART_COLORS.text } },
+        y: {
+          grid: { color: CHART_COLORS.grid },
+          ticks: { color: CHART_COLORS.text, callback: v => formatCurrency(v) },
+          beginAtZero: true,
+        },
+      },
+    },
+  });
+}
+
+// ── Recent Transactions ────────────────────────────────────
+function renderRecentTransactions(txns) {
+  const list = document.getElementById('txn-list');
+  if (!txns.length) {
+    list.innerHTML = `
+      <div class="empty-state">
+        <div class="empty-icon">📭</div>
+        <div class="empty-text">No recent transactions</div>
+        <div class="empty-sub">Create a record to get started</div>
+      </div>`;
+    return;
+  }
+
+  const catIcons = {
+    Salary:'💼', Food:'🍔', Travel:'✈️', Entertainment:'🎬',
+    Health:'💊', Shopping:'🛍️', Utilities:'⚡', Other:'📌',
+  };
+
+  list.innerHTML = txns.slice(0, 8).map(t => {
+    const icon = catIcons[t.category] || '💳';
+    const amtClass = t.type === 'income' ? 'income' : 'expense';
+    const sign = t.type === 'income' ? '+' : '-';
+    return `
+      <div class="txn-item">
+        <div class="txn-left">
+          <div class="txn-cat-icon ${amtClass}">${icon}</div>
+          <div>
+            <div class="txn-cat">${t.category || 'Uncategorized'}</div>
+            <div class="txn-date">${formatDate(t.date)} · ${t.note || ''}</div>
+          </div>
+        </div>
+        <div class="txn-amount ${amtClass}">${sign}${formatCurrency(t.amount)}</div>
+      </div>`;
+  }).join('');
+}
+</script>
+</body>
+</html>

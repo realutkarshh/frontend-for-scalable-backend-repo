@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FinanceOS — Sign In</title>
+  <meta name="description" content="Sign in to FinanceOS — your intelligent financial management platform." />
+  <link rel="stylesheet" href="styles.css" />
+  <style>
+    body { overflow: hidden; }
+    @media (max-width: 900px) { body { overflow: auto; } }
+  </style>
+</head>
+<body>
+  <div class="bg-orbs"></div>
+
+  <div class="auth-page">
+    <!-- ── Left Brand Panel ── -->
+    <div class="auth-brand">
+      <div class="auth-brand-logo">💰</div>
+      <h1 class="auth-brand-title">FinanceOS</h1>
+      <p class="auth-brand-sub">
+        Your all-in-one financial management platform with role-based access control.
+      </p>
+      <div class="auth-brand-features">
+        <div class="auth-feature">
+          <div class="auth-feature-icon">📊</div>
+          <span>Real-time dashboards & trends</span>
+        </div>
+        <div class="auth-feature">
+          <div class="auth-feature-icon">🔒</div>
+          <span>Role-based access (Admin · Analyst · Viewer)</span>
+        </div>
+        <div class="auth-feature">
+          <div class="auth-feature-icon">📋</div>
+          <span>Track income, expenses & categories</span>
+        </div>
+        <div class="auth-feature">
+          <div class="auth-feature-icon">👥</div>
+          <span>Multi-user team management</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── Right Form Panel ── -->
+    <div class="auth-form-wrap">
+      <div class="auth-form-inner">
+        <!-- Tab switcher -->
+        <div class="auth-tab-bar">
+          <button class="auth-tab active" id="login-tab" onclick="switchTab('login')">Sign In</button>
+          <button class="auth-tab" id="signup-tab" onclick="switchTab('signup')">Sign Up</button>
+        </div>
+
+        <!-- LOGIN -->
+        <div class="auth-panel active" id="login-panel">
+          <h2 class="auth-title">Welcome back</h2>
+          <p class="auth-sub">Enter your credentials to access your account.</p>
+
+          <div class="auth-form">
+            <div class="form-group">
+              <label class="form-label" for="login-email">Email address</label>
+              <input
+                id="login-email"
+                type="email"
+                class="form-input"
+                placeholder="you@example.com"
+                autocomplete="email"
+              />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="login-password">Password</label>
+              <input
+                id="login-password"
+                type="password"
+                class="form-input"
+                placeholder="••••••••"
+                autocomplete="current-password"
+              />
+            </div>
+
+            <p id="login-error" class="error-text" style="min-height:18px;"></p>
+
+            <button id="login-btn" class="btn btn-primary auth-submit" onclick="login()">
+              Sign In
+            </button>
+
+            <p class="text-muted text-sm" style="text-align:center;">
+              Don't have an account?
+              <a href="#" onclick="switchTab('signup')" style="color:var(--primary);font-weight:600;">
+                Create one
+              </a>
+            </p>
+          </div>
+        </div>
+
+        <!-- SIGNUP -->
+        <div class="auth-panel" id="signup-panel">
+          <h2 class="auth-title">Create an account</h2>
+          <p class="auth-sub">Join FinanceOS and start tracking your finances.</p>
+
+          <div class="auth-form">
+            <div class="form-group">
+              <label class="form-label" for="signup-name">Full name</label>
+              <input
+                id="signup-name"
+                type="text"
+                class="form-input"
+                placeholder="Alice Smith"
+                autocomplete="name"
+              />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="signup-email">Email address</label>
+              <input
+                id="signup-email"
+                type="email"
+                class="form-input"
+                placeholder="you@example.com"
+                autocomplete="email"
+              />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="signup-password">Password</label>
+              <input
+                id="signup-password"
+                type="password"
+                class="form-input"
+                placeholder="Min. 6 characters"
+                autocomplete="new-password"
+              />
+            </div>
+
+            <p id="signup-error" class="error-text" style="min-height:18px;"></p>
+
+            <button id="signup-btn" class="btn btn-primary auth-submit" onclick="signup()">
+              Create Account
+            </button>
+
+            <p class="text-muted text-sm" style="text-align:center;">
+              Already have an account?
+              <a href="#" onclick="switchTab('login')" style="color:var(--primary);font-weight:600;">
+                Sign in
+              </a>
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+  <script>
+    // Redirect if already logged in
+    if (getToken()) window.location.href = "dashboard.html";
+  </script>
+</body>
+</html>

@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FinanceOS — Records</title>
+  <meta name="description" content="Manage your financial records — income, expenses, and transactions." />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+<div class="bg-orbs"></div>
+
+<div class="app-layout">
+  <aside class="sidebar" id="sidebar"></aside>
+
+  <main class="main-content">
+    <!-- Header -->
+    <div class="page-header">
+      <div>
+        <h1 class="page-title">Financial Records</h1>
+        <p class="page-subtitle">Track every income and expense</p>
+      </div>
+      <button id="add-record-btn" class="btn btn-primary hidden" onclick="openAddModal()">
+        + Add Record
+      </button>
+    </div>
+
+    <!-- Filter Bar -->
+    <div class="filter-bar">
+      <div class="form-group" style="min-width:130px;">
+        <label class="form-label">Type</label>
+        <select id="filter-type" class="form-select">
+          <option value="">All types</option>
+          <option value="income">Income</option>
+          <option value="expense">Expense</option>
+        </select>
+      </div>
+      <div class="form-group" style="min-width:150px;">
+        <label class="form-label">Category</label>
+        <input id="filter-category" type="text" class="form-input" placeholder="e.g. Food" />
+      </div>
+      <div class="form-group" style="min-width:145px;">
+        <label class="form-label">From date</label>
+        <input id="filter-start" type="date" class="form-input" />
+      </div>
+      <div class="form-group" style="min-width:145px;">
+        <label class="form-label">To date</label>
+        <input id="filter-end" type="date" class="form-input" />
+      </div>
+      <div style="display:flex;gap:8px;align-items:flex-end;padding-bottom:1px;">
+        <button class="btn btn-primary" onclick="applyFilters()">Apply</button>
+        <button class="btn btn-ghost" onclick="clearFilters()">Clear</button>
+      </div>
+    </div>
+
+    <!-- Records Table -->
+    <div class="card" style="padding:0;overflow:hidden;">
+      <div id="records-table-wrap">
+        <div style="padding:40px;text-align:center;">
+          <div class="shimmer" style="height:44px;margin-bottom:2px;border-radius:0;"></div>
+          <div class="shimmer" style="height:56px;margin-bottom:2px;border-radius:0;opacity:0.7;"></div>
+          <div class="shimmer" style="height:56px;margin-bottom:2px;border-radius:0;opacity:0.5;"></div>
+          <div class="shimmer" style="height:56px;border-radius:0;opacity:0.3;"></div>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<!-- ── Add / Edit Modal ───────────────────────────────────── -->
+<div class="modal-backdrop" id="record-modal">
+  <div class="modal">
+    <div class="modal-header">
+      <div class="modal-title" id="record-modal-title">Add Record</div>
+      <button class="modal-close" onclick="closeModal('record-modal')">×</button>
+    </div>
+    <div class="modal-body">
+      <input type="hidden" id="edit-record-id" />
+      <div class="form-row form-row-2">
+        <div class="form-group">
+          <label class="form-label">Amount *</label>
+          <input id="rec-amount" type="number" class="form-input" placeholder="0.00" min="0" step="0.01" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Type *</label>
+          <select id="rec-type" class="form-select">
+            <option value="income">Income</option>
+            <option value="expense">Expense</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-row form-row-2">
+        <div class="form-group">
+          <label class="form-label">Category *</label>
+          <input id="rec-category" type="text" class="form-input" placeholder="e.g. Salary" list="cat-suggestions" />
+          <datalist id="cat-suggestions">
+            <option value="Salary" /><option value="Food" /><option value="Travel" />
+            <option value="Entertainment" /><option value="Health" /><option value="Shopping" />
+            <option value="Utilities" /><option value="Other" />
+          </datalist>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Date *</label>
+          <input id="rec-date" type="date" class="form-input" />
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Note</label>
+        <input id="rec-note" type="text" class="form-input" placeholder="Optional description…" />
+      </div>
+      <div class="form-group" id="rec-user-wrap" style="display:none;">
+        <label class="form-label">Assign to User *</label>
+        <select id="rec-user" class="form-select">
+          <option value="">— Select a user —</option>
+        </select>
+      </div>
+      <p id="record-modal-error" class="error-text" style="min-height:16px;"></p>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="closeModal('record-modal')">Cancel</button>
+      <button id="record-modal-save" class="btn btn-primary" onclick="saveRecord()">Save Record</button>
+    </div>
+  </div>
+</div>
+
+<script src="app.js"></script>
+<script>
+let allRecords = [];
+let currentFilters = {};
+let userRole = '';
+let currentUserId = '';
+
+// ── Init ──────────────────────────────────────────────────
+(function init() {
+  if (!requireAuth()) return;
+  userRole = getRole();
+  currentUserId = getUserId();
+  renderSidebar('records');
+
+  // Viewer can access Records in read-only mode — no redirect needed
+
+  // Only admin can add/edit/delete records
+  if (userRole === 'admin') {
+    document.getElementById('add-record-btn').classList.remove('hidden');
+    loadUsersForSelect(); // populate user dropdown for admin
+  }
+
+  // Default date to today
+  document.getElementById('rec-date').value = new Date().toISOString().split('T')[0];
+
+  loadRecords();
+})();
+
+// ── Load Records ──────────────────────────────────────────
+async function loadRecords(filters = {}) {
+  const params = new URLSearchParams();
+  if (filters.type)      params.set('type',      filters.type);
+  if (filters.category)  params.set('category',  filters.category);
+  if (filters.startDate) params.set('startDate', filters.startDate);
+  if (filters.endDate)   params.set('endDate',   filters.endDate);
+
+  try {
+    const qs = params.toString() ? `?${params}` : '';
+    const res = await api(`/records${qs}`);
+    allRecords = res.data || [];
+    renderTable(allRecords);
+  } catch (err) {
+    showToast('Failed to load records: ' + err.message, 'error');
+    renderTable([]);
+  }
+}
+
+// ── Render Table ──────────────────────────────────────────
+function renderTable(records) {
+  const wrap = document.getElementById('records-table-wrap');
+
+  if (!records.length) {
+    wrap.innerHTML = `
+      <div class="empty-state">
+        <div class="empty-icon">📋</div>
+        <div class="empty-text">No records found</div>
+        <div class="empty-sub">Try adjusting your filters or add a new record</div>
+      </div>`;
+    return;
+  }
+
+  // Only admin can edit or delete records
+  const canEdit   = userRole === 'admin';
+  const canDelete = userRole === 'admin';
+
+  const rows = records.map(rec => {
+    const showEdit   = canEdit;
+    const showDelete = canDelete;
+    const dateStr = formatDate(rec.date);
+    const sign    = rec.type === 'income' ? '+' : '-';
+
+    return `
+      <tr>
+        <td class="text-muted text-sm">${dateStr}</td>
+        <td>${rec.category || '—'}</td>
+        <td><span class="badge badge-${rec.type}">${rec.type}</span></td>
+        <td class="${rec.type === 'income' ? 'amount-positive' : 'amount-negative'}">
+          ${sign}${formatCurrency(rec.amount)}
+        </td>
+        <td class="text-muted text-sm">${rec.note || '—'}</td>
+        <td>
+          <div class="td-actions">
+            ${showEdit ? `
+              <button class="btn btn-ghost btn-sm btn-icon" title="Edit" onclick="openEditModal('${rec._id}')">✏️</button>
+            ` : ''}
+            ${showDelete ? `
+              <button class="btn btn-danger btn-sm btn-icon" title="Delete" onclick="confirmDelete('${rec._id}')">🗑️</button>
+            ` : ''}
+            ${!showEdit && !showDelete ? '<span class="text-muted text-sm">—</span>' : ''}
+          </div>
+        </td>
+      </tr>`;
+  }).join('');
+
+  wrap.innerHTML = `
+    <div class="table-wrapper">
+      <table>
+        <thead>
+          <tr>
+            <th>Date</th>
+            <th>Category</th>
+            <th>Type</th>
+            <th>Amount</th>
+            <th>Note</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>${rows}</tbody>
+      </table>
+    </div>`;
+}
+
+// ── Load users into the "Assign to" select (admin only) ──
+async function loadUsersForSelect() {
+  try {
+    const res = await api('/users');
+    const users = res.data || [];
+    const sel = document.getElementById('rec-user');
+    sel.innerHTML = '<option value="">— Select a user —</option>';
+    users.forEach(u => {
+      const opt = document.createElement('option');
+      opt.value  = u._id;
+      opt.textContent = `${u.name} (${u.email})`;
+      sel.appendChild(opt);
+    });
+  } catch {
+    // silently fail — admin can still create without user assignment if API call fails
+  }
+}
+
+// ── Filters ────────────────────────────────────────────────────
+function applyFilters() {
+  currentFilters = {
+    type:      document.getElementById('filter-type').value,
+    category:  document.getElementById('filter-category').value.trim(),
+    startDate: document.getElementById('filter-start').value,
+    endDate:   document.getElementById('filter-end').value,
+  };
+  loadRecords(currentFilters);
+}
+
+function clearFilters() {
+  document.getElementById('filter-type').value = '';
+  document.getElementById('filter-category').value = '';
+  document.getElementById('filter-start').value = '';
+  document.getElementById('filter-end').value = '';
+  currentFilters = {};
+  loadRecords();
+}
+
+// ── Add Modal ──────────────────────────────────────────────
+function openAddModal() {
+  document.getElementById('record-modal-title').textContent = 'Add Record';
+  document.getElementById('edit-record-id').value = '';
+  document.getElementById('rec-amount').value = '';
+  document.getElementById('rec-type').value = 'expense';
+  document.getElementById('rec-category').value = '';
+  document.getElementById('rec-date').value = new Date().toISOString().split('T')[0];
+  document.getElementById('rec-note').value = '';
+  document.getElementById('record-modal-error').textContent = '';
+  document.getElementById('record-modal-save').innerHTML = 'Save Record';
+
+  // Show "Assign to User" only for admin
+  const userWrap = document.getElementById('rec-user-wrap');
+  if (userRole === 'admin') {
+    userWrap.style.display = '';
+    document.getElementById('rec-user').value = '';
+  } else {
+    userWrap.style.display = 'none';
+  }
+
+  openModal('record-modal');
+}
+
+// ── Edit Modal ─────────────────────────────────────────────
+function openEditModal(id) {
+  const rec = allRecords.find(r => r._id === id);
+  if (!rec) return;
+
+  document.getElementById('record-modal-title').textContent = 'Edit Record';
+  document.getElementById('edit-record-id').value = rec._id;
+  document.getElementById('rec-amount').value = rec.amount;
+  document.getElementById('rec-type').value = rec.type;
+  document.getElementById('rec-category').value = rec.category || '';
+  document.getElementById('rec-date').value = rec.date ? rec.date.split('T')[0] : '';
+  document.getElementById('rec-note').value = rec.note || '';
+  document.getElementById('record-modal-error').textContent = '';
+  document.getElementById('record-modal-save').innerHTML = 'Update Record';
+
+  // Never show user selector when editing
+  document.getElementById('rec-user-wrap').style.display = 'none';
+
+  openModal('record-modal');
+}
+
+// ── Save (Add/Edit) ────────────────────────────────────────
+async function saveRecord() {
+  const id       = document.getElementById('edit-record-id').value;
+  const amount   = parseFloat(document.getElementById('rec-amount').value);
+  const type     = document.getElementById('rec-type').value;
+  const category = document.getElementById('rec-category').value.trim();
+  const date     = document.getElementById('rec-date').value;
+  const note     = document.getElementById('rec-note').value.trim();
+  const errEl    = document.getElementById('record-modal-error');
+  const btn      = document.getElementById('record-modal-save');
+  errEl.textContent = '';
+
+  if (!amount || amount <= 0) { errEl.textContent = 'Amount must be greater than 0.'; return; }
+  if (!category)              { errEl.textContent = 'Category is required.'; return; }
+  if (!date)                  { errEl.textContent = 'Date is required.'; return; }
+
+  // Admin can assign the record to a specific user
+  const selectedUserId = document.getElementById('rec-user') ? document.getElementById('rec-user').value : '';
+  if (!id && userRole === 'admin' && !selectedUserId) {
+    errEl.textContent = 'Please select a user to assign this record to.';
+    return;
+  }
+
+  const body = { amount, type, category, date, note };
+  // Send userId both in body and as query param to cover whatever the backend reads
+  if (!id && selectedUserId) body.userId = selectedUserId;
+  setLoading(btn, true, id ? 'Updating…' : 'Saving…');
+
+  try {
+    if (id) {
+      await api(`/records/${id}`, { method: 'PATCH', body: JSON.stringify(body) });
+      showToast('Record updated successfully!', 'success');
+    } else {
+      // Admin creates record for another user — pass userId as query param so
+      // the backend can override the owner (JWT-derived user is ignored server-side)
+      const createUrl = selectedUserId ? `/records?userId=${selectedUserId}` : '/records';
+      await api(createUrl, { method: 'POST', body: JSON.stringify(body) });
+      showToast('Record added!', 'success');
+    }
+    closeModal('record-modal');
+    loadRecords(currentFilters);
+  } catch (err) {
+    errEl.textContent = err.message;
+    setLoading(btn, false, id ? 'Update Record' : 'Save Record');
+  }
+}
+
+// ── Delete ─────────────────────────────────────────────────
+function confirmDelete(id) {
+  const rec = allRecords.find(r => r._id === id);
+  const label = rec ? `"${rec.category} — ${formatCurrency(rec.amount)}"` : 'this record';
+  showConfirm(`Delete ${label}? This action cannot be undone.`, async () => {
+    try {
+      await api(`/records/${id}`, { method: 'DELETE' });
+      showToast('Record deleted.', 'success');
+      loadRecords(currentFilters);
+    } catch (err) {
+      showToast('Delete failed: ' + err.message, 'error');
+    }
+  });
+}
+</script>
+</body>
+</html>
